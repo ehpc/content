@@ -166,6 +166,56 @@ jobs:
             if (crypto) Object.defineProperty(globalThis, 'crypto', crypto)
           }
           NODE
+      - name: Verify HTTP cache consumer
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict')
+          const http = require('node:http')
+          const path = require('node:path')
+          const plugin = require.resolve('imagemin-gifsicle', { paths: [path.resolve('node_modules/@mdn/yari')] })
+          const gifsicle = require.resolve('gifsicle', { paths: [path.dirname(plugin)] })
+          const wrapper = require.resolve('bin-wrapper', { paths: [path.dirname(gifsicle)] })
+          const download = require.resolve('download', { paths: [path.dirname(wrapper)] })
+          const got = require.resolve('got', { paths: [path.dirname(download)] })
+          const CacheableRequest = require(require.resolve('cacheable-request', { paths: [path.dirname(got)] }))
+          const request = new CacheableRequest(http.request)
+          let count = 0
+          const server = http.createServer((req, res) => {
+            count++
+            res.setHeader('etag', '"fixture"')
+            res.setHeader('cache-control', req.url === '/stale' && !req.headers['if-none-match'] ? 'public, max-age=0' : 'public, max-age=60')
+            if (req.headers['if-none-match'] === '"fixture"') return res.writeHead(304).end()
+            res.end('archive-data')
+          })
+          server.listen(0, '127.0.0.1', async () => {
+            const url = `http://127.0.0.1:${server.address().port}`
+            const get = resource => new Promise((resolve, reject) => {
+              const event = request(url + resource, response => {
+                let body = ''
+                response.on('data', chunk => { body += chunk })
+                response.on('end', () => resolve({ body, cached: response.fromCache }))
+                response.on('error', reject)
+              })
+              event.on('request', outgoing => outgoing.end())
+              event.on('error', reject)
+            })
+            try {
+              assert.deepEqual(await get('/fresh'), { body: 'archive-data', cached: false })
+              await new Promise(resolve => setImmediate(resolve))
+              assert.deepEqual(await get('/fresh'), { body: 'archive-data', cached: true })
+              assert.equal(count, 1)
+              assert.deepEqual(await get('/stale'), { body: 'archive-data', cached: false })
+              await new Promise(resolve => setImmediate(resolve))
+              assert.deepEqual(await get('/stale'), { body: 'archive-data', cached: true })
+              assert.equal(count, 3)
+            } catch (error) {
+              console.error(error)
+              process.exitCode = 1
+            } finally {
+              server.close()
+            }
+          })
+          NODE
       - name: Verify Rari page build
         run: |
           export CONTENT_ROOT="$GITHUB_WORKSPACE/files"
@@ -190,3 +240,52 @@ jobs:
           done
           cat "$RUNNER_TEMP/rari-server.log"
           exit 1
+  binary-spawn-compatibility:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: yarn --frozen-lockfile --ignore-scripts
+      - name: Verify binary checking and build execution
+        shell: bash
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict')
+          const fs = require('node:fs')
+          const os = require('node:os')
+          const path = require('node:path')
+          const plugin = require.resolve('imagemin-gifsicle', { paths: [path.resolve('node_modules/@mdn/yari')] })
+          const gifsicle = require.resolve('gifsicle', { paths: [path.dirname(plugin)] })
+          const wrapper = require.resolve('bin-wrapper', { paths: [path.dirname(gifsicle)] })
+          const checker = require(require.resolve('bin-check', { paths: [path.dirname(wrapper)] }))
+          const builderPath = require.resolve('bin-build', { paths: [path.dirname(gifsicle)] })
+          const builder = require(builderPath)
+          const execa = require(require.resolve('execa', { paths: [path.dirname(builderPath)] }))
+          const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'yari-spawn-'))
+          ;(async () => {
+            try {
+              assert.equal(await checker(process.execPath, ['--version']), true)
+              assert.equal(checker.sync(process.execPath, ['--version']), true)
+              await assert.rejects(checker(path.join(directory, 'missing'), ['--version']), /ENOENT|Couldn't execute/)
+              const values = ['space here', '&literal', 'quote"inside']
+              const result = await execa(process.execPath, ['-e', 'process.stdout.write(JSON.stringify(process.argv.slice(1)))', ...values])
+              assert.deepEqual(JSON.parse(result.stdout), values)
+              await assert.rejects(execa(path.join(directory, 'missing'), []), { code: 'ENOENT' })
+              const command = `"${process.execPath}" -e "require('fs').writeFileSync('result.txt','done')"`
+              await builder.directory(directory, [command])
+              assert.equal(fs.readFileSync(path.join(directory, 'result.txt'), 'utf8'), 'done')
+            } finally {
+              fs.rmSync(directory, { recursive: true, force: true })
+            }
+          })().catch(error => { console.error(error); process.exitCode = 1 })
+          NODE
