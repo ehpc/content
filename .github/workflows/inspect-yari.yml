@@ -16,9 +16,31 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/rari-probe"
           cd "$RUNNER_TEMP/rari-probe"
-          printf '{"private":true,"dependencies":{"@mdn/yari":"4.12.6"},"overrides":{"@mdn/yari":{"@mdn/rari":"1.3.2"}}}\n' > package.json
+          printf '{"private":true,"dependencies":{"@mdn/yari":"4.12.6"},"overrides":{"@mdn/yari":{"@mdn/rari":"1.3.2","@caporal/core":{"tabtab":{"inquirer":{"external-editor":{"tmp":"0.2.6"}}}}}}}\n' > package.json
           npm install --ignore-scripts
           npm ls @mdn/yari @mdn/rari
+      - name: Verify the interactive editor caller
+        run: |
+          cd "$RUNNER_TEMP/rari-probe"
+          node <<'NODE'
+          const assert = require('node:assert/strict')
+          const fs = require('node:fs')
+          const path = require('node:path')
+          const script = path.join(process.env.RUNNER_TEMP, 'editor-fixture.cjs')
+          fs.writeFileSync(script, "require('node:fs').appendFileSync(process.argv[2], ' edited')\n")
+          process.env.VISUAL = `${process.execPath} ${script}`
+          const caporal = require.resolve('@caporal/core')
+          const tabtab = require.resolve('tabtab', { paths: [path.dirname(caporal)] })
+          const inquirer = require.resolve('inquirer', { paths: [path.dirname(tabtab)] })
+          const externalEditor = require(require.resolve('external-editor', { paths: [path.dirname(inquirer)] }))
+          const edit = (text, options) => new Promise((resolve, reject) => {
+            externalEditor.editAsync(text, (error, result) => error ? reject(error) : resolve(result), options)
+          })
+          ;(async () => {
+            assert.equal(await edit('initial'), 'initial edited')
+            assert.equal(await edit('another', { postfix: '.md' }), 'another edited')
+          })().catch(error => { console.error(error); process.exitCode = 1 })
+          NODE
       - name: Build a real page through Yari's Rari entrypoint
         run: |
           cd "$RUNNER_TEMP/rari-probe"
