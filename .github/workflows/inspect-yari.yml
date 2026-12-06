@@ -16,7 +16,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/rari-probe"
           cd "$RUNNER_TEMP/rari-probe"
-          printf '{"private":true,"dependencies":{"@mdn/yari":"4.12.6"},"overrides":{"@mdn/yari":{"@mdn/rari":"1.3.2","@mozilla/glean":{"uuid":"11.1.1"},"imagemin":{"file-type":"21.3.2"},"imagemin-svgo":{"is-svg":{"fast-xml-parser":"5.12.1"}},"imagemin-gifsicle":{"gifsicle":{"bin-build":{"tempfile":{"uuid":"11.1.1"}},"bin-wrapper":{"bin-version-check":{"bin-version":{"find-versions":{"semver-regex":"3.1.4"}}}}}},"@caporal/core":{"tabtab":{"inquirer":{"external-editor":{"tmp":"0.2.7"}}}}}}}\n' > package.json
+          printf '{"private":true,"dependencies":{"@mdn/yari":"4.12.6"},"overrides":{"@mdn/yari":{"@mdn/rari":"1.3.2","@mozilla/glean":{"uuid":"11.1.1"},"imagemin":{"file-type":"21.3.2"},"imagemin-svgo":{"is-svg":{"fast-xml-parser":"5.12.1"}},"imagemin-gifsicle":{"gifsicle":{"bin-build":{"tempfile":{"uuid":"11.1.1"}},"bin-wrapper":{"bin-version-check":{"bin-version":{"find-versions":{"semver-regex":"3.1.4"}}},"download":{"got":{"cacheable-request":{"http-cache-semantics":"4.1.1"}}}}}},"@caporal/core":{"tabtab":{"inquirer":{"external-editor":{"tmp":"0.2.7"}}}}}}}\n' > package.json
           npm install --ignore-scripts
           npm ls @mdn/yari @mdn/rari imagemin file-type
       - name: Verify the interactive editor caller
@@ -141,6 +141,57 @@ jobs:
           } finally {
             if (crypto) Object.defineProperty(globalThis, 'crypto', crypto)
           }
+          NODE
+      - name: Verify HTTP cache consumer
+        run: |
+          cd "$RUNNER_TEMP/rari-probe"
+          node <<'NODE'
+          const assert = require('node:assert/strict')
+          const http = require('node:http')
+          const path = require('node:path')
+          const plugin = require.resolve('imagemin-gifsicle', { paths: [path.resolve('node_modules/@mdn/yari')] })
+          const gifsicle = require.resolve('gifsicle', { paths: [path.dirname(plugin)] })
+          const wrapper = require.resolve('bin-wrapper', { paths: [path.dirname(gifsicle)] })
+          const download = require.resolve('download', { paths: [path.dirname(wrapper)] })
+          const got = require.resolve('got', { paths: [path.dirname(download)] })
+          const CacheableRequest = require(require.resolve('cacheable-request', { paths: [path.dirname(got)] }))
+          const request = new CacheableRequest(http.request)
+          let count = 0
+          const server = http.createServer((req, res) => {
+            count++
+            res.setHeader('etag', '"fixture"')
+            res.setHeader('cache-control', req.url === '/stale' && !req.headers['if-none-match'] ? 'public, max-age=0' : 'public, max-age=60')
+            if (req.headers['if-none-match'] === '"fixture"') return res.writeHead(304).end()
+            res.end('archive-data')
+          })
+          server.listen(0, '127.0.0.1', async () => {
+            const url = `http://127.0.0.1:${server.address().port}`
+            const get = resource => new Promise((resolve, reject) => {
+              const event = request(url + resource, response => {
+                let body = ''
+                response.on('data', chunk => { body += chunk })
+                response.on('end', () => resolve({ body, cached: response.fromCache }))
+                response.on('error', reject)
+              })
+              event.on('request', outgoing => outgoing.end())
+              event.on('error', reject)
+            })
+            try {
+              assert.deepEqual(await get('/fresh'), { body: 'archive-data', cached: false })
+              await new Promise(resolve => setImmediate(resolve))
+              assert.deepEqual(await get('/fresh'), { body: 'archive-data', cached: true })
+              assert.equal(count, 1)
+              assert.deepEqual(await get('/stale'), { body: 'archive-data', cached: false })
+              await new Promise(resolve => setImmediate(resolve))
+              assert.deepEqual(await get('/stale'), { body: 'archive-data', cached: true })
+              assert.equal(count, 3)
+            } catch (error) {
+              console.error(error)
+              process.exitCode = 1
+            } finally {
+              server.close()
+            }
+          })
           NODE
       - name: Inspect image dependency call sites
         run: |
