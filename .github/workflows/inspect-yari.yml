@@ -26,6 +26,11 @@ jobs:
           export BUILD_OUT_ROOT="$RUNNER_TEMP/rari-output"
           node node_modules/@mdn/yari/bins/build.mjs --no-basic --content "$GITHUB_WORKSPACE/files/en-us/mdn/kitchensink/index.md"
           grep -F 'The MDN Content Kitchensink' "$BUILD_OUT_ROOT/en-us/docs/mdn/kitchensink/index.json"
+      - name: Validate real redirects through Yari's Rari entrypoint
+        run: |
+          cd "$RUNNER_TEMP/rari-probe"
+          export CONTENT_ROOT="$GITHUB_WORKSPACE/files"
+          node node_modules/@mdn/yari/bins/tool.mjs validate-redirects en-us
       - name: Serve a real page through Yari's Rari entrypoint
         run: |
           cd "$RUNNER_TEMP/rari-probe"
