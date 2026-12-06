@@ -64,6 +64,18 @@ jobs:
           assert.equal(result.destinationPath, path.join(destination, 'source.webp'))
           assert.deepEqual(await fs.readFile(result.destinationPath), await fs.readFile(source))
           NODE
+      - name: Inspect image dependency call sites
+        run: |
+          cd "$RUNNER_TEMP/rari-probe"
+          for term in 'image-size' 'imagemin-gifsicle' 'imagemin-mozjpeg' 'imagemin-svgo'; do
+            echo "CALLERS=$term"
+            if grep -RIl --include='*.js' --include='*.mjs' -- "$term" node_modules/@mdn/yari; then
+              :
+            else
+              status=$?
+              test "$status" -eq 1
+            fi
+          done
       - name: Build a real page through Yari's Rari entrypoint
         run: |
           cd "$RUNNER_TEMP/rari-probe"
