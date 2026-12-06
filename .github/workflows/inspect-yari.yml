@@ -4,6 +4,10 @@ permissions:
   contents: read
 jobs:
   inspect:
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.12.0', '22']
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -11,13 +15,13 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: ${{ matrix.node }}
       - name: Install scoped Rari candidate
         run: |
           mkdir "$RUNNER_TEMP/rari-probe"
           cd "$RUNNER_TEMP/rari-probe"
           printf '{"private":true,"dependencies":{"@mdn/yari":"4.12.6"},"overrides":{"@mdn/yari":{"@mdn/rari":"1.3.2","@sentry/node":"11.23.0","@mozilla/glean":{"uuid":"11.1.1"},"imagemin":{"file-type":"21.3.2"},"imagemin-svgo":{"is-svg":{"fast-xml-parser":"5.12.1"}},"imagemin-gifsicle":{"gifsicle":{"bin-build":{"tempfile":{"uuid":"11.1.1"}},"bin-wrapper":{"bin-version-check":{"bin-version":{"find-versions":{"semver-regex":"3.1.4"}}},"download":{"got":{"cacheable-request":{"http-cache-semantics":"4.1.1"}}}}}},"@caporal/core":{"tabtab":{"inquirer":{"external-editor":{"tmp":"0.2.7"}}}}}}}\n' > package.json
-          npm install --ignore-scripts
+          npm install --ignore-scripts --engine-strict
           npm ls @mdn/yari @mdn/rari imagemin file-type
       - name: Verify the interactive editor caller
         run: |
@@ -246,11 +250,15 @@ jobs:
           })
           NODE
       - name: Build a real page through the legacy Yari CLI
+        timeout-minutes: 2
         run: |
           cd "$RUNNER_TEMP/rari-probe"
-          export CONTENT_ROOT="$GITHUB_WORKSPACE/files"
+          export CONTENT_ROOT="$RUNNER_TEMP/legacy-content"
           export BUILD_OUT_ROOT="$RUNNER_TEMP/legacy-yari-build"
-          node node_modules/@mdn/yari/build/cli.js --nohtml "$GITHUB_WORKSPACE/files/en-us/mdn/kitchensink/index.md"
+          mkdir -p "$CONTENT_ROOT/en-us/mdn/kitchensink"
+          cp "$GITHUB_WORKSPACE/files/en-us/mdn/kitchensink/index.md" "$CONTENT_ROOT/en-us/mdn/kitchensink/index.md"
+          node node_modules/@mdn/yari/build/cli.js --nohtml "$CONTENT_ROOT/en-us/mdn/kitchensink/index.md"
+          grep -F 'The MDN Content Kitchensink' "$BUILD_OUT_ROOT/en-us/docs/mdn/kitchensink/index.json"
       - name: Inspect image dependency call sites
         run: |
           cd "$RUNNER_TEMP/rari-probe"
