@@ -258,3 +258,55 @@ jobs:
       - name: Audit candidate dependencies
         if: always()
         run: cd "$RUNNER_TEMP/rari-probe" && npm audit
+  spawn-compatibility:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install scoped spawn candidate
+        shell: bash
+        run: |
+          mkdir "$RUNNER_TEMP/spawn-probe"
+          cd "$RUNNER_TEMP/spawn-probe"
+          printf '{"private":true,"dependencies":{"@mdn/yari":"4.12.6"},"overrides":{"@mdn/yari":{"imagemin-gifsicle":{"gifsicle":{"bin-build":{"execa":{"cross-spawn":"6.0.10"}},"bin-wrapper":{"bin-check":{"execa":{"cross-spawn":"6.0.10"}}}}}}}}\n' > package.json
+          npm install --ignore-scripts
+      - name: Verify binary checking and build execution
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/spawn-probe"
+          node <<'NODE'
+          const assert = require('node:assert/strict')
+          const fs = require('node:fs')
+          const os = require('node:os')
+          const path = require('node:path')
+          const plugin = require.resolve('imagemin-gifsicle', { paths: [path.resolve('node_modules/@mdn/yari')] })
+          const gifsicle = require.resolve('gifsicle', { paths: [path.dirname(plugin)] })
+          const wrapper = require.resolve('bin-wrapper', { paths: [path.dirname(gifsicle)] })
+          const checker = require(require.resolve('bin-check', { paths: [path.dirname(wrapper)] }))
+          const builderPath = require.resolve('bin-build', { paths: [path.dirname(gifsicle)] })
+          const builder = require(builderPath)
+          const execa = require(require.resolve('execa', { paths: [path.dirname(builderPath)] }))
+          const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'yari-spawn-'))
+          ;(async () => {
+            try {
+              assert.equal(await checker(process.execPath, ['--version']), true)
+              assert.equal(checker.sync(process.execPath, ['--version']), true)
+              await assert.rejects(checker(path.join(directory, 'missing'), ['--version']))
+              const values = ['space here', '&literal', 'quote"inside']
+              const result = await execa(process.execPath, ['-e', 'process.stdout.write(JSON.stringify(process.argv.slice(1)))', ...values])
+              assert.deepEqual(JSON.parse(result.stdout), values)
+              await assert.rejects(execa(path.join(directory, 'missing'), []), { code: 'ENOENT' })
+              const command = `"${process.execPath}" -e "require('fs').writeFileSync('result.txt','done')"`
+              await builder.directory(directory, [command])
+              assert.equal(fs.readFileSync(path.join(directory, 'result.txt'), 'utf8'), 'done')
+            } finally {
+              fs.rmSync(directory, { recursive: true, force: true })
+            }
+          })().catch(error => { console.error(error); process.exitCode = 1 })
+          NODE
