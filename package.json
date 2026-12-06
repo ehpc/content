@@ -17,7 +17,10 @@
     "@mdn/yari/@mdn/rari": "1.3.2",
     "@mdn/yari/@caporal/core/tabtab/inquirer/external-editor/tmp": "0.2.7",
     "@mdn/yari/imagemin/file-type": "21.3.2",
-    "@mdn/yari/imagemin-svgo/is-svg/fast-xml-parser": "5.12.1"
+    "@mdn/yari/imagemin-svgo/is-svg/fast-xml-parser": "5.12.1",
+    "@mdn/yari/@mozilla/glean/uuid": "11.1.1",
+    "@mdn/yari/imagemin-gifsicle/gifsicle/bin-build/tempfile/uuid": "11.1.1",
+    "@mdn/yari/imagemin-gifsicle/gifsicle/bin-wrapper/bin-version-check/bin-version/find-versions/semver-regex": "3.1.4"
   },
   "dependencies": {
     "@mdn/yari": "4.12.6",
