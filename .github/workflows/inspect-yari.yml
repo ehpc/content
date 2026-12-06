@@ -16,7 +16,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/rari-probe"
           cd "$RUNNER_TEMP/rari-probe"
-          printf '{"private":true,"dependencies":{"@mdn/yari":"4.12.6"},"overrides":{"@mdn/yari":{"@mdn/rari":"1.3.2","@mozilla/glean":{"uuid":"11.1.1"},"imagemin":{"file-type":"21.3.2"},"imagemin-svgo":{"is-svg":{"fast-xml-parser":"5.12.1"}},"@caporal/core":{"tabtab":{"inquirer":{"external-editor":{"tmp":"0.2.7"}}}}}}}\n' > package.json
+          printf '{"private":true,"dependencies":{"@mdn/yari":"4.12.6"},"overrides":{"@mdn/yari":{"@mdn/rari":"1.3.2","@mozilla/glean":{"uuid":"11.1.1"},"imagemin":{"file-type":"21.3.2"},"imagemin-svgo":{"is-svg":{"fast-xml-parser":"5.12.1"}},"imagemin-gifsicle":{"gifsicle":{"bin-build":{"tempfile":{"uuid":"11.1.1"}}}},"@caporal/core":{"tabtab":{"inquirer":{"external-editor":{"tmp":"0.2.7"}}}}}}}\n' > package.json
           npm install --ignore-scripts
           npm ls @mdn/yari @mdn/rari imagemin file-type
       - name: Verify the interactive editor caller
@@ -85,6 +85,23 @@ jobs:
           assert.deepEqual(await optimize(malformed), malformed)
           const text = Buffer.from('not an SVG')
           assert.deepEqual(await optimize(text), text)
+          NODE
+      - name: Verify binary-builder temporary paths
+        run: |
+          cd "$RUNNER_TEMP/rari-probe"
+          node <<'NODE'
+          const assert = require('node:assert/strict')
+          const os = require('node:os')
+          const path = require('node:path')
+          const plugin = require.resolve('imagemin-gifsicle', { paths: [path.resolve('node_modules/@mdn/yari')] })
+          const gifsicle = require.resolve('gifsicle', { paths: [path.dirname(plugin)] })
+          const builder = require.resolve('bin-build', { paths: [path.dirname(gifsicle)] })
+          const tempfile = require(require.resolve('tempfile', { paths: [path.dirname(builder)] }))
+          const expected = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?:[.]tar[.]gz)?$/i
+          for (const file of [tempfile(), tempfile('.tar.gz')]) {
+            assert.equal(path.dirname(file), os.tmpdir())
+            assert.match(path.basename(file), expected)
+          }
           NODE
       - name: Verify Glean UUID generation without telemetry
         run: |
