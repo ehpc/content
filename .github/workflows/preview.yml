@@ -289,3 +289,82 @@ jobs:
             }
           })().catch(error => { console.error(error); process.exitCode = 1 })
           NODE
+  sentry-compatibility:
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22.12.0", "22"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            package.json
+            yarn.lock
+            files/en-us/mdn/yari/index.md
+            files/jsondata/
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Install dependencies
+        run: yarn --frozen-lockfile --ignore-scripts
+      - name: Verify Yari Sentry console integration
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import { once } from 'node:events'
+          import http from 'node:http'
+          import path from 'node:path'
+          import { pathToFileURL } from 'node:url'
+          import * as sentry from '@sentry/node'
+          const modulePath = path.resolve('node_modules/@mdn/yari/build/sentry.js')
+          const { initSentry } = await import(pathToFileURL(modulePath))
+          const received = []
+          const server = http.createServer((request, response) => {
+            let body = ''
+            request.on('data', chunk => { body += chunk })
+            request.on('end', () => {
+              received.push(body)
+              response.writeHead(200).end()
+            })
+          })
+          server.listen(0, '127.0.0.1')
+          await once(server, 'listening')
+          try {
+            initSentry(`http://fixture@127.0.0.1:${server.address().port}/1`, {
+              autoSessionTracking: false,
+              beforeSend: event => ({
+                event_id: event.event_id,
+                timestamp: event.timestamp,
+                level: event.level,
+                message: event.message || event.logentry?.message,
+                contexts: { doc: event.contexts?.doc },
+                tags: { doc_slug: event.tags?.doc_slug, doc_locale: event.tags?.doc_locale },
+              }),
+            })
+            sentry.setContext('doc', { path: 'fixture.md', title: 'Fixture', url: '/fixture' })
+            sentry.setTags({ doc_slug: 'fixture', doc_locale: 'en-US' })
+            console.warn('controlled Yari warning')
+            assert.equal(await sentry.flush(5000), true)
+            const warning = received.filter(body => body.includes('controlled Yari warning'))
+            assert.equal(warning.length, 1)
+            assert.match(warning[0], /fixture[.]md/)
+            assert.match(warning[0], /doc_slug/)
+          } finally {
+            await sentry.close(5000)
+            server.close()
+          }
+          NODE
+      - name: Build a real page through the legacy Yari CLI
+        timeout-minutes: 2
+        run: |
+          export CONTENT_ROOT="$RUNNER_TEMP/legacy-content"
+          export BUILD_OUT_ROOT="$RUNNER_TEMP/legacy-yari-build"
+          mkdir -p "$CONTENT_ROOT/en-us/mdn/yari"
+          cp "$GITHUB_WORKSPACE/files/en-us/mdn/yari/index.md" "$CONTENT_ROOT/en-us/mdn/yari/index.md"
+          cp -R "$GITHUB_WORKSPACE/files/jsondata" "$CONTENT_ROOT/jsondata"
+          node node_modules/@mdn/yari/build/cli.js --nohtml "$CONTENT_ROOT/en-us/mdn/yari/index.md"
+          grep -F 'Yari is the code' "$BUILD_OUT_ROOT/en-us/docs/mdn/yari/index.json"
