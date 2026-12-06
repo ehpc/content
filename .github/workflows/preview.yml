@@ -113,6 +113,59 @@ jobs:
           const text = Buffer.from('not an SVG')
           assert.deepEqual(await optimize(text), text)
           NODE
+      - name: Verify binary-builder temporary paths
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict')
+          const os = require('node:os')
+          const path = require('node:path')
+          const plugin = require.resolve('imagemin-gifsicle', { paths: [path.resolve('node_modules/@mdn/yari')] })
+          const gifsicle = require.resolve('gifsicle', { paths: [path.dirname(plugin)] })
+          const builder = require.resolve('bin-build', { paths: [path.dirname(gifsicle)] })
+          const tempfile = require(require.resolve('tempfile', { paths: [path.dirname(builder)] }))
+          const expected = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?:[.]tar[.]gz)?$/i
+          for (const file of [tempfile(), tempfile('.tar.gz')]) {
+            assert.equal(path.dirname(file), os.tmpdir())
+            assert.match(path.basename(file), expected)
+          }
+          NODE
+      - name: Verify binary version detection
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict')
+          const path = require('node:path')
+          const plugin = require.resolve('imagemin-gifsicle', { paths: [path.resolve('node_modules/@mdn/yari')] })
+          const gifsicle = require.resolve('gifsicle', { paths: [path.dirname(plugin)] })
+          const wrapper = require.resolve('bin-wrapper', { paths: [path.dirname(gifsicle)] })
+          const checkerPath = require.resolve('bin-version-check', { paths: [path.dirname(wrapper)] })
+          const checker = require(checkerPath)
+          const versionPath = require.resolve('bin-version', { paths: [path.dirname(checkerPath)] })
+          const findVersions = require(require.resolve('find-versions', { paths: [path.dirname(versionPath)] }))
+          assert.deepEqual(findVersions('LCDF Gifsicle 1.95', { loose: true }), ['1.95.0'])
+          assert.deepEqual(findVersions('gifsicle/1.95.2', { loose: true }), ['1.95.2'])
+          ;(async () => {
+            await checker(process.execPath, '>=22.0.0')
+            await assert.rejects(checker(process.execPath, '<1.0.0'), { name: 'InvalidBinaryVersion' })
+          })().catch(error => { console.error(error); process.exitCode = 1 })
+          NODE
+      - name: Verify Glean UUID generation without telemetry
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import path from 'node:path'
+          import { pathToFileURL } from 'node:url'
+          const modulePath = path.resolve('node_modules/@mozilla/glean/dist/core/utils.js')
+          const { generateUUIDv4 } = await import(pathToFileURL(modulePath))
+          const expected = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+          assert.match(generateUUIDv4(), expected)
+          const crypto = Object.getOwnPropertyDescriptor(globalThis, 'crypto')
+          try {
+            delete globalThis.crypto
+            assert.match(generateUUIDv4(), expected)
+          } finally {
+            if (crypto) Object.defineProperty(globalThis, 'crypto', crypto)
+          }
+          NODE
       - name: Verify Rari page build
         run: |
           export CONTENT_ROOT="$GITHUB_WORKSPACE/files"
