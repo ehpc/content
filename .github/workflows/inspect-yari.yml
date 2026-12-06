@@ -1,0 +1,18 @@
+name: Inspect Yari package metadata
+on: push
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Inspect published Yari versions and entry points
+        run: |
+          npm view @mdn/yari versions --json > "$RUNNER_TEMP/yari-versions.json"
+          node -e 'const versions = require(process.argv[1]); for (const prefix of ["0.4.", "0.", "1.", "2.", "3.", "4.", "5.", "6."]) console.log(prefix, versions.filter(v => v.startsWith(prefix) && !v.includes("-")).slice(-5))' "$RUNNER_TEMP/yari-versions.json"
+          npm view @mdn/yari@6.0.1 version engines dependencies --json
+          npm pack --ignore-scripts @mdn/yari@6.0.1
+          tar -tzf mdn-yari-6.0.1.tgz | grep -E '^package/(bins|server|build|tool|filecheck)/' 
