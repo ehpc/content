@@ -20,7 +20,10 @@
     "@mdn/yari/imagemin-svgo/is-svg/fast-xml-parser": "5.12.1",
     "@mdn/yari/@mozilla/glean/uuid": "11.1.1",
     "@mdn/yari/imagemin-gifsicle/gifsicle/bin-build/tempfile/uuid": "11.1.1",
-    "@mdn/yari/imagemin-gifsicle/gifsicle/bin-wrapper/bin-version-check/bin-version/find-versions/semver-regex": "3.1.4"
+    "@mdn/yari/imagemin-gifsicle/gifsicle/bin-wrapper/bin-version-check/bin-version/find-versions/semver-regex": "3.1.4",
+    "@mdn/yari/imagemin-gifsicle/gifsicle/bin-wrapper/download/got/cacheable-request/http-cache-semantics": "4.1.1",
+    "@mdn/yari/imagemin-gifsicle/gifsicle/bin-build/execa/cross-spawn": "6.0.10",
+    "@mdn/yari/imagemin-gifsicle/gifsicle/bin-wrapper/bin-check/execa/cross-spawn": "6.0.10"
   },
   "dependencies": {
     "@mdn/yari": "4.12.6",
