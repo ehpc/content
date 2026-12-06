@@ -171,17 +171,24 @@ jobs:
           await once(server, 'listening')
           try {
             initSentry(`http://fixture@127.0.0.1:${server.address().port}/1`, {
+              autoSessionTracking: false,
               beforeSend: event => ({
                 event_id: event.event_id,
                 timestamp: event.timestamp,
                 level: event.level,
                 message: event.message || event.logentry?.message,
+                contexts: { doc: event.contexts?.doc },
+                tags: { doc_slug: event.tags?.doc_slug, doc_locale: event.tags?.doc_locale },
               }),
             })
+            sentry.setContext('doc', { path: 'fixture.md', title: 'Fixture', url: '/fixture' })
+            sentry.setTags({ doc_slug: 'fixture', doc_locale: 'en-US' })
             console.warn('controlled Yari warning')
             assert.equal(await sentry.flush(5000), true)
-            assert.equal(received.length, 1)
-            assert.match(received[0], /controlled Yari warning/)
+            const warning = received.filter(body => body.includes('controlled Yari warning'))
+            assert.equal(warning.length, 1)
+            assert.match(warning[0], /fixture[.]md/)
+            assert.match(warning[0], /doc_slug/)
           } finally {
             await sentry.close(5000)
             server.close()
@@ -238,6 +245,12 @@ jobs:
             }
           })
           NODE
+      - name: Build a real page through the legacy Yari CLI
+        run: |
+          cd "$RUNNER_TEMP/rari-probe"
+          export CONTENT_ROOT="$GITHUB_WORKSPACE/files"
+          export BUILD_OUT_ROOT="$RUNNER_TEMP/legacy-yari-build"
+          node node_modules/@mdn/yari/build/cli.js --nohtml "$GITHUB_WORKSPACE/files/en-us/mdn/kitchensink/index.md"
       - name: Inspect image dependency call sites
         run: |
           cd "$RUNNER_TEMP/rari-probe"
