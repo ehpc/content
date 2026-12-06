@@ -73,7 +73,7 @@ command line. You might find these resources helpful:
     - [`git` cheatsheet](https://training.github.com/)
 
 If you choose an option other than the GitHub UI, you want to install
-[Node.js (version >=12.11)](https://nodejs.org) and [`yarn`](https://classic.yarnpkg.com/en/docs/install).
+[Node.js (version 22.12 or later, excluding 23.0 and 23.1)](https://nodejs.org) and [`yarn`](https://classic.yarnpkg.com/en/docs/install).
 
 ### Fundamental concepts
 
