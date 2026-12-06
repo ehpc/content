@@ -8,6 +8,9 @@ on:
       - '*.md'
       - 'rfcs/**/*.md'
       - .github/workflows/markdown-lint.yml
+permissions:
+  contents: read
+
 
 
 jobs:
@@ -15,13 +18,15 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js environment
-        uses: actions/setup-node@v2.5.0
+        uses: actions/setup-node@v4
         with:
-          node-version: "12"
+          node-version: "22"
 
       - name: Lint markdown files
         run: |
-          npx markdownlint-cli '*.md' -i LICENSE.md -i CODE_OF_CONDUCT.md
+          npx --yes --ignore-scripts markdownlint-cli '*.md' -i LICENSE.md -i CODE_OF_CONDUCT.md
