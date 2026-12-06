@@ -11,7 +11,9 @@ jobs:
           node-version: '22'
       - name: Inspect published Yari versions and entry points
         run: |
-          for version in 0.4.868 0.17.0 1.36.4 2.65.1 4.12.6; do
-            echo "YARI_VERSION=$version"
-            npm view "@mdn/yari@$version" version engines dependencies --json
+          npm pack --silent --ignore-scripts @mdn/yari@4.12.6
+          tar -tzf mdn-yari-4.12.6.tgz | grep -E '^package/(server|build|filecheck|tool)/(index|cli)\.js$'
+          for file in server/index.js build/cli.js filecheck/cli.js tool/cli.js; do
+            echo "ENTRY=$file"
+            tar -xOzf mdn-yari-4.12.6.tgz "package/$file" | sed -n '1,60p'
           done
