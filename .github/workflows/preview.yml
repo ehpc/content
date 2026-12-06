@@ -35,7 +35,7 @@ jobs:
       - name: Install all yarn packages
         if: steps.cached-node_modules.outputs.cache-hit != 'true'
         run: |
-          yarn --frozen-lockfile
+          yarn --frozen-lockfile --ignore-scripts
 
       - name: Start the Yari server
         run: |
@@ -49,3 +49,27 @@ jobs:
 
           curl --fail http://localhost:5000/en-US/docs/MDN/Kitchensink > /dev/null
           curl --fail http://localhost:5000/en-US/docs/MDN/Kitchensink/index.json > /dev/null
+      - name: Verify Rari page build
+        run: |
+          export CONTENT_ROOT="$GITHUB_WORKSPACE/files"
+          export BUILD_OUT_ROOT="$RUNNER_TEMP/rari-output"
+          node node_modules/@mdn/yari/bins/build.mjs --no-basic --content "$GITHUB_WORKSPACE/files/en-us/mdn/kitchensink/index.md"
+          grep -F 'The MDN Content Kitchensink' "$BUILD_OUT_ROOT/en-us/docs/mdn/kitchensink/index.json"
+      - name: Validate redirects with Rari
+        run: CONTENT_ROOT="$GITHUB_WORKSPACE/files" node node_modules/@mdn/yari/bins/tool.mjs validate-redirects en-us
+      - name: Verify Rari page server
+        if: ${{ success() || failure() }}
+        run: |
+          export CONTENT_ROOT="$GITHUB_WORKSPACE/files"
+          SERVER_PORT=5100 node node_modules/@mdn/yari/bins/server.mjs > "$RUNNER_TEMP/rari-server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 45); do
+            if curl --fail --silent http://127.0.0.1:5100/en-US/docs/MDN/Kitchensink/index.json > "$RUNNER_TEMP/rari-page.json"; then
+              grep -F 'The MDN Content Kitchensink' "$RUNNER_TEMP/rari-page.json"
+              exit 0
+            fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/rari-server.log"
+          exit 1
