@@ -4,17 +4,31 @@
   "private": true,
   "license": "SEE LICENSE IN LICENSE.md",
   "engines": {
-    "node": ">=12.0.0"
+    "node": "^22.12.0 || >=23.2.0"
   },
   "scripts": {
     "up-to-date-check": "node scripts/up-to-date-check.js",
-    "start": "yarn up-to-date-check && env-cmd --silent cross-env CONTENT_ROOT=files REACT_APP_DISABLE_AUTH=true BUILD_OUT_ROOT=build node node_modules/@mdn/yari/server",
+    "start": "yarn up-to-date-check && env-cmd --silent cross-env CONTENT_ROOT=files REACT_APP_DISABLE_AUTH=true BUILD_OUT_ROOT=build node scripts/start-yari.js",
     "filecheck": "env-cmd --silent cross-env CONTENT_ROOT=files node node_modules/@mdn/yari/filecheck/cli.js --cwd=.",
     "content": "env-cmd --silent cross-env CONTENT_ROOT=files node node_modules/@mdn/yari/tool/cli.js",
     "build": "env-cmd --silent cross-env CONTENT_ROOT=files BUILD_OUT_ROOT=build node node_modules/@mdn/yari/build/cli.js"
   },
+  "resolutions": {
+    "@mdn/yari/@mdn/rari": "1.3.2",
+    "@mdn/yari/@sentry/node": "11.23.0",
+    "@mdn/yari/@caporal/core/tabtab/inquirer/external-editor/tmp": "0.2.7",
+    "@mdn/yari/imagemin/file-type": "21.3.2",
+    "@mdn/yari/imagemin-svgo/is-svg/fast-xml-parser": "5.12.1",
+    "@mdn/yari/@mozilla/glean/uuid": "11.1.1",
+    "@mdn/yari/imagemin-gifsicle/gifsicle/bin-build/tempfile/uuid": "11.1.1",
+    "@mdn/yari/imagemin-gifsicle/gifsicle/bin-wrapper/bin-version-check/bin-version/find-versions/semver-regex": "3.1.4",
+    "@mdn/yari/imagemin-gifsicle/gifsicle/bin-wrapper/download/got/cacheable-request/http-cache-semantics": "4.1.1",
+    "@mdn/yari/imagemin-gifsicle/gifsicle/bin-wrapper/download/got/cacheable-request/normalize-url": "3.3.0",
+    "@mdn/yari/imagemin-gifsicle/gifsicle/bin-build/execa/cross-spawn": "6.0.10",
+    "@mdn/yari/imagemin-gifsicle/gifsicle/bin-wrapper/bin-check/execa/cross-spawn": "6.0.10"
+  },
   "dependencies": {
-    "@mdn/yari": "0.4.849",
+    "@mdn/yari": "4.12.6",
     "cross-env": "7.0.3",
     "env-cmd": "10.1.0"
   }

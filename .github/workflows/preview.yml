@@ -7,20 +7,25 @@ on:
     - yarn.lock
     - .github/workflows/preview.yml
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js environment
-        uses: actions/setup-node@v2.5.0
+        uses: actions/setup-node@v4
         with:
-          node-version: "12"
+          node-version: "22"
 
       - name: Cache node_modules
-        uses: actions/cache@v2.1.7
+        uses: actions/cache@v4
         id: cached-node_modules
         with:
           path: |
@@ -30,7 +35,7 @@ jobs:
       - name: Install all yarn packages
         if: steps.cached-node_modules.outputs.cache-hit != 'true'
         run: |
-          yarn --frozen-lockfile
+          yarn --frozen-lockfile --ignore-scripts
 
       - name: Start the Yari server
         run: |
@@ -44,3 +49,335 @@ jobs:
 
           curl --fail http://localhost:5000/en-US/docs/MDN/Kitchensink > /dev/null
           curl --fail http://localhost:5000/en-US/docs/MDN/Kitchensink/index.json > /dev/null
+      - name: Verify interactive editor compatibility
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict')
+          const fs = require('node:fs')
+          const path = require('node:path')
+          const script = path.join(process.env.RUNNER_TEMP, 'editor-fixture.cjs')
+          fs.writeFileSync(script, "require('node:fs').appendFileSync(process.argv[2], ' edited')\n")
+          process.env.VISUAL = `${process.execPath} ${script}`
+          const caporal = require.resolve('@caporal/core')
+          const tabtab = require.resolve('tabtab', { paths: [path.dirname(caporal)] })
+          const inquirer = require.resolve('inquirer', { paths: [path.dirname(tabtab)] })
+          const externalEditor = require(require.resolve('external-editor', { paths: [path.dirname(inquirer)] }))
+          const edit = (text, options) => new Promise((resolve, reject) => {
+            externalEditor.editAsync(text, (error, result) => error ? reject(error) : resolve(result), options)
+          })
+          ;(async () => {
+            assert.equal(await edit('initial'), 'initial edited')
+            assert.equal(await edit('another', { postfix: '.md' }), 'another edited')
+          })().catch(error => { console.error(error); process.exitCode = 1 })
+          NODE
+      - name: Verify image optimizer detection and output
+        run: |
+          curl --fail --silent --show-error https://raw.githubusercontent.com/sindresorhus/file-type/e18028c3cc19441477c3459991fee9770d88c218/fixture/fixture.webp > "$RUNNER_TEMP/source.jpg"
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import fs from 'node:fs/promises'
+          import path from 'node:path'
+          import { createRequire } from 'node:module'
+          import { pathToFileURL } from 'node:url'
+          const require = createRequire(import.meta.url)
+          const imageminPath = require.resolve('imagemin', { paths: [path.resolve('node_modules/@mdn/yari')] })
+          const { default: imagemin } = await import(pathToFileURL(imageminPath))
+          const fileTypePath = require.resolve('file-type', { paths: [path.dirname(imageminPath)] })
+          const { fileTypeFromBuffer } = await import(pathToFileURL(fileTypePath))
+          const jpeg = await fs.readFile(path.join(process.env.GITHUB_WORKSPACE, 'files/en-us/mdn/kitchensink/iceberg.jpg'))
+          assert.deepEqual(await fileTypeFromBuffer(jpeg), { ext: 'jpg', mime: 'image/jpeg' })
+          const source = path.join(process.env.RUNNER_TEMP, 'source.jpg')
+          const destination = path.join(process.env.RUNNER_TEMP, 'optimized')
+          const [result] = await imagemin([source], { destination, glob: false })
+          assert.equal(result.destinationPath, path.join(destination, 'source.webp'))
+          assert.deepEqual(await fs.readFile(result.destinationPath), await fs.readFile(source))
+          NODE
+      - name: Verify SVG optimizer validation
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import fs from 'node:fs/promises'
+          import path from 'node:path'
+          import { createRequire } from 'node:module'
+          import { pathToFileURL } from 'node:url'
+          const require = createRequire(import.meta.url)
+          const pluginPath = require.resolve('imagemin-svgo', { paths: [path.resolve('node_modules/@mdn/yari')] })
+          const { default: svgo } = await import(pathToFileURL(pluginPath))
+          const optimize = svgo()
+          const svg = await fs.readFile(path.join(process.env.GITHUB_WORKSPACE, 'files/en-us/learn/common_questions/what_is_a_web_server/web-server.svg'))
+          const optimized = await optimize(svg)
+          assert.match(optimized.toString(), /<svg\b/)
+          assert.match(optimized.toString(), /<(?:path|rect|circle|g)\b/)
+          const malformed = Buffer.from('<svg><g></svg>')
+          assert.deepEqual(await optimize(malformed), malformed)
+          const text = Buffer.from('not an SVG')
+          assert.deepEqual(await optimize(text), text)
+          NODE
+      - name: Verify binary-builder temporary paths
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict')
+          const os = require('node:os')
+          const path = require('node:path')
+          const plugin = require.resolve('imagemin-gifsicle', { paths: [path.resolve('node_modules/@mdn/yari')] })
+          const gifsicle = require.resolve('gifsicle', { paths: [path.dirname(plugin)] })
+          const builder = require.resolve('bin-build', { paths: [path.dirname(gifsicle)] })
+          const tempfile = require(require.resolve('tempfile', { paths: [path.dirname(builder)] }))
+          const expected = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?:[.]tar[.]gz)?$/i
+          for (const file of [tempfile(), tempfile('.tar.gz')]) {
+            assert.equal(path.dirname(file), os.tmpdir())
+            assert.match(path.basename(file), expected)
+          }
+          NODE
+      - name: Verify binary version detection
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict')
+          const path = require('node:path')
+          const plugin = require.resolve('imagemin-gifsicle', { paths: [path.resolve('node_modules/@mdn/yari')] })
+          const gifsicle = require.resolve('gifsicle', { paths: [path.dirname(plugin)] })
+          const wrapper = require.resolve('bin-wrapper', { paths: [path.dirname(gifsicle)] })
+          const checkerPath = require.resolve('bin-version-check', { paths: [path.dirname(wrapper)] })
+          const checker = require(checkerPath)
+          const versionPath = require.resolve('bin-version', { paths: [path.dirname(checkerPath)] })
+          const findVersions = require(require.resolve('find-versions', { paths: [path.dirname(versionPath)] }))
+          assert.deepEqual(findVersions('LCDF Gifsicle 1.95', { loose: true }), ['1.95.0'])
+          assert.deepEqual(findVersions('gifsicle/1.95.2', { loose: true }), ['1.95.2'])
+          ;(async () => {
+            await checker(process.execPath, '>=22.0.0')
+            await assert.rejects(checker(process.execPath, '<1.0.0'), { name: 'InvalidBinaryVersion' })
+          })().catch(error => { console.error(error); process.exitCode = 1 })
+          NODE
+      - name: Verify Glean UUID generation without telemetry
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import path from 'node:path'
+          import { pathToFileURL } from 'node:url'
+          const modulePath = path.resolve('node_modules/@mozilla/glean/dist/core/utils.js')
+          const { generateUUIDv4 } = await import(pathToFileURL(modulePath))
+          const expected = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+          assert.match(generateUUIDv4(), expected)
+          const crypto = Object.getOwnPropertyDescriptor(globalThis, 'crypto')
+          try {
+            delete globalThis.crypto
+            assert.match(generateUUIDv4(), expected)
+          } finally {
+            if (crypto) Object.defineProperty(globalThis, 'crypto', crypto)
+          }
+          NODE
+      - name: Verify HTTP cache consumer
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict')
+          const http = require('node:http')
+          const path = require('node:path')
+          const plugin = require.resolve('imagemin-gifsicle', { paths: [path.resolve('node_modules/@mdn/yari')] })
+          const gifsicle = require.resolve('gifsicle', { paths: [path.dirname(plugin)] })
+          const wrapper = require.resolve('bin-wrapper', { paths: [path.dirname(gifsicle)] })
+          const download = require.resolve('download', { paths: [path.dirname(wrapper)] })
+          const got = require.resolve('got', { paths: [path.dirname(download)] })
+          const CacheableRequest = require(require.resolve('cacheable-request', { paths: [path.dirname(got)] }))
+          const request = new CacheableRequest(http.request)
+          let count = 0
+          const server = http.createServer((req, res) => {
+            count++
+            res.setHeader('etag', '"fixture"')
+            res.setHeader('cache-control', req.url === '/stale' && !req.headers['if-none-match'] ? 'public, max-age=0' : 'public, max-age=60')
+            if (req.headers['if-none-match'] === '"fixture"') return res.writeHead(304).end()
+            res.end(req.headers.authorization || 'archive-data')
+          })
+          server.listen(0, '127.0.0.1', async () => {
+            const url = `http://127.0.0.1:${server.address().port}`
+            const get = (resource, auth = '') => new Promise((resolve, reject) => {
+              const address = auth ? url.replace('http://', `http://${auth}@`) : url
+              const event = request(address + resource, response => {
+                let body = ''
+                response.on('data', chunk => { body += chunk })
+                response.on('end', () => resolve({ body, cached: response.fromCache }))
+                response.on('error', reject)
+              })
+              event.on('request', outgoing => outgoing.end())
+              event.on('error', reject)
+            })
+            try {
+              assert.deepEqual(await get('/fresh?a=1&b=2'), { body: 'archive-data', cached: false })
+              await new Promise(resolve => setImmediate(resolve))
+              assert.deepEqual(await get('/fresh?b=2&a=1'), { body: 'archive-data', cached: true })
+              assert.equal(count, 1)
+              assert.deepEqual(await get('/fresh?a=2&b=2'), { body: 'archive-data', cached: false })
+              assert.deepEqual(await get('/fresh?name=a%2Bb'), { body: 'archive-data', cached: false })
+              assert.deepEqual(await get('/fresh?name=a+b'), { body: 'archive-data', cached: false })
+              assert.deepEqual(await get('/list?item=1&item=2'), { body: 'archive-data', cached: false })
+              assert.deepEqual(await get('/list?item=2&item=1'), { body: 'archive-data', cached: false })
+              assert.equal(count, 6)
+              assert.deepEqual(await get('/stale'), { body: 'archive-data', cached: false })
+              await new Promise(resolve => setImmediate(resolve))
+              assert.deepEqual(await get('/stale'), { body: 'archive-data', cached: true })
+              assert.equal(count, 8)
+              assert.deepEqual(await get('/private', 'alice:one'), { body: 'Basic YWxpY2U6b25l', cached: false })
+              await new Promise(resolve => setImmediate(resolve))
+              assert.deepEqual(await get('/private', 'bob:two'), { body: 'Basic Ym9iOnR3bw==', cached: false })
+              await new Promise(resolve => setImmediate(resolve))
+              assert.deepEqual(await get('/private', 'alice:one'), { body: 'Basic YWxpY2U6b25l', cached: true })
+              assert.equal(count, 10)
+            } catch (error) {
+              console.error(error)
+              process.exitCode = 1
+            } finally {
+              server.close()
+            }
+          })
+          NODE
+      - name: Verify Rari page build
+        run: |
+          export CONTENT_ROOT="$GITHUB_WORKSPACE/files"
+          export BUILD_OUT_ROOT="$RUNNER_TEMP/rari-output"
+          node node_modules/@mdn/yari/bins/build.mjs --no-basic --content "$GITHUB_WORKSPACE/files/en-us/mdn/kitchensink/index.md"
+          grep -F 'The MDN Content Kitchensink' "$BUILD_OUT_ROOT/en-us/docs/mdn/kitchensink/index.json"
+      - name: Validate redirects with Rari
+        run: CONTENT_ROOT="$GITHUB_WORKSPACE/files" node node_modules/@mdn/yari/bins/tool.mjs validate-redirects en-us
+      - name: Verify Rari page server
+        if: ${{ success() || failure() }}
+        run: |
+          export CONTENT_ROOT="$GITHUB_WORKSPACE/files"
+          SERVER_PORT=5100 node node_modules/@mdn/yari/bins/server.mjs > "$RUNNER_TEMP/rari-server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 45); do
+            if curl --fail --silent http://127.0.0.1:5100/en-US/docs/MDN/Kitchensink/index.json > "$RUNNER_TEMP/rari-page.json"; then
+              grep -F 'The MDN Content Kitchensink' "$RUNNER_TEMP/rari-page.json"
+              exit 0
+            fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/rari-server.log"
+          exit 1
+  binary-spawn-compatibility:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: yarn --frozen-lockfile --ignore-scripts
+      - name: Verify binary checking and build execution
+        shell: bash
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict')
+          const fs = require('node:fs')
+          const os = require('node:os')
+          const path = require('node:path')
+          const plugin = require.resolve('imagemin-gifsicle', { paths: [path.resolve('node_modules/@mdn/yari')] })
+          const gifsicle = require.resolve('gifsicle', { paths: [path.dirname(plugin)] })
+          const wrapper = require.resolve('bin-wrapper', { paths: [path.dirname(gifsicle)] })
+          const checker = require(require.resolve('bin-check', { paths: [path.dirname(wrapper)] }))
+          const builderPath = require.resolve('bin-build', { paths: [path.dirname(gifsicle)] })
+          const builder = require(builderPath)
+          const execa = require(require.resolve('execa', { paths: [path.dirname(builderPath)] }))
+          const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'yari-spawn-'))
+          ;(async () => {
+            try {
+              assert.equal(await checker(process.execPath, ['--version']), true)
+              assert.equal(checker.sync(process.execPath, ['--version']), true)
+              await assert.rejects(checker(path.join(directory, 'missing'), ['--version']), /ENOENT|Couldn't execute/)
+              const values = ['space here', '&literal', 'quote"inside']
+              const result = await execa(process.execPath, ['-e', 'process.stdout.write(JSON.stringify(process.argv.slice(1)))', ...values])
+              assert.deepEqual(JSON.parse(result.stdout), values)
+              await assert.rejects(execa(path.join(directory, 'missing'), []), { code: 'ENOENT' })
+              const command = `"${process.execPath}" -e "require('fs').writeFileSync('result.txt','done')"`
+              await builder.directory(directory, [command])
+              assert.equal(fs.readFileSync(path.join(directory, 'result.txt'), 'utf8'), 'done')
+            } finally {
+              fs.rmSync(directory, { recursive: true, force: true })
+            }
+          })().catch(error => { console.error(error); process.exitCode = 1 })
+          NODE
+  sentry-compatibility:
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22.12.0", "22"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            package.json
+            yarn.lock
+            files/en-us/mdn/yari/index.md
+            files/jsondata/
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Install dependencies
+        run: yarn --frozen-lockfile --ignore-scripts
+      - name: Verify Yari Sentry console integration
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import { once } from 'node:events'
+          import http from 'node:http'
+          import path from 'node:path'
+          import { pathToFileURL } from 'node:url'
+          import * as sentry from '@sentry/node'
+          const modulePath = path.resolve('node_modules/@mdn/yari/build/sentry.js')
+          const { initSentry } = await import(pathToFileURL(modulePath))
+          const received = []
+          const server = http.createServer((request, response) => {
+            let body = ''
+            request.on('data', chunk => { body += chunk })
+            request.on('end', () => {
+              received.push(body)
+              response.writeHead(200).end()
+            })
+          })
+          server.listen(0, '127.0.0.1')
+          await once(server, 'listening')
+          try {
+            initSentry(`http://fixture@127.0.0.1:${server.address().port}/1`, {
+              autoSessionTracking: false,
+              beforeSend: event => ({
+                event_id: event.event_id,
+                timestamp: event.timestamp,
+                level: event.level,
+                message: event.message || event.logentry?.message,
+                contexts: { doc: event.contexts?.doc },
+                tags: { doc_slug: event.tags?.doc_slug, doc_locale: event.tags?.doc_locale },
+              }),
+            })
+            sentry.setContext('doc', { path: 'fixture.md', title: 'Fixture', url: '/fixture' })
+            sentry.setTags({ doc_slug: 'fixture', doc_locale: 'en-US' })
+            console.warn('controlled Yari warning')
+            assert.equal(await sentry.flush(5000), true)
+            const warning = received.filter(body => body.includes('controlled Yari warning'))
+            assert.equal(warning.length, 1)
+            assert.match(warning[0], /fixture[.]md/)
+            assert.match(warning[0], /doc_slug/)
+          } finally {
+            await sentry.close(5000)
+            server.close()
+          }
+          NODE
+      - name: Build a real page through the legacy Yari CLI
+        timeout-minutes: 2
+        run: |
+          export CONTENT_ROOT="$RUNNER_TEMP/legacy-content"
+          export BUILD_OUT_ROOT="$RUNNER_TEMP/legacy-yari-build"
+          mkdir -p "$CONTENT_ROOT/en-us/mdn/yari"
+          cp "$GITHUB_WORKSPACE/files/en-us/mdn/yari/index.md" "$CONTENT_ROOT/en-us/mdn/yari/index.md"
+          cp -R "$GITHUB_WORKSPACE/files/jsondata" "$CONTENT_ROOT/jsondata"
+          node node_modules/@mdn/yari/build/cli.js --nohtml "$CONTENT_ROOT/en-us/mdn/yari/index.md"
+          grep -F 'Yari is the code' "$BUILD_OUT_ROOT/en-us/docs/mdn/yari/index.json"
