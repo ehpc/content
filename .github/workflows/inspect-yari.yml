@@ -16,9 +16,9 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/rari-probe"
           cd "$RUNNER_TEMP/rari-probe"
-          printf '{"private":true,"dependencies":{"@mdn/yari":"4.12.6"},"overrides":{"@mdn/yari":{"@mdn/rari":"1.3.2","@caporal/core":{"tabtab":{"inquirer":{"external-editor":{"tmp":"0.2.6"}}}}}}}\n' > package.json
+          printf '{"private":true,"dependencies":{"@mdn/yari":"4.12.6"},"overrides":{"@mdn/yari":{"@mdn/rari":"1.3.2","imagemin":{"file-type":"21.3.2"},"@caporal/core":{"tabtab":{"inquirer":{"external-editor":{"tmp":"0.2.6"}}}}}}}\n' > package.json
           npm install --ignore-scripts
-          npm ls @mdn/yari @mdn/rari
+          npm ls @mdn/yari @mdn/rari imagemin file-type
       - name: Verify the interactive editor caller
         run: |
           cd "$RUNNER_TEMP/rari-probe"
@@ -40,6 +40,29 @@ jobs:
             assert.equal(await edit('initial'), 'initial edited')
             assert.equal(await edit('another', { postfix: '.md' }), 'another edited')
           })().catch(error => { console.error(error); process.exitCode = 1 })
+          NODE
+      - name: Verify image optimizer detection and output
+        run: |
+          cd "$RUNNER_TEMP/rari-probe"
+          curl --fail --silent --show-error https://raw.githubusercontent.com/sindresorhus/file-type/v21.3.2/fixture/fixture.webp > "$RUNNER_TEMP/source.jpg"
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import fs from 'node:fs/promises'
+          import path from 'node:path'
+          import { createRequire } from 'node:module'
+          import { pathToFileURL } from 'node:url'
+          const require = createRequire(import.meta.url)
+          const imageminPath = require.resolve('imagemin', { paths: [path.resolve('node_modules/@mdn/yari')] })
+          const { default: imagemin } = await import(pathToFileURL(imageminPath))
+          const fileTypePath = require.resolve('file-type', { paths: [path.dirname(imageminPath)] })
+          const { fileTypeFromBuffer } = await import(pathToFileURL(fileTypePath))
+          const jpeg = await fs.readFile(path.join(process.env.GITHUB_WORKSPACE, 'files/en-us/mdn/kitchensink/iceberg.jpg'))
+          assert.deepEqual(await fileTypeFromBuffer(jpeg), { ext: 'jpg', mime: 'image/jpeg' })
+          const source = path.join(process.env.RUNNER_TEMP, 'source.jpg')
+          const destination = path.join(process.env.RUNNER_TEMP, 'optimized')
+          const [result] = await imagemin([source], { destination, glob: false })
+          assert.equal(result.destinationPath, path.join(destination, 'source.webp'))
+          assert.deepEqual(await fs.readFile(result.destinationPath), await fs.readFile(source))
           NODE
       - name: Build a real page through Yari's Rari entrypoint
         run: |
