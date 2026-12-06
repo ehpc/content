@@ -8,6 +8,9 @@ on:
       - files/**
       - .github/workflows/pr-check_redirects.yml
 
+permissions:
+  contents: read
+
 jobs:
   check_redirects:
     runs-on: ubuntu-latest
