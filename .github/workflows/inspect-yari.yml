@@ -255,10 +255,11 @@ jobs:
           cd "$RUNNER_TEMP/rari-probe"
           export CONTENT_ROOT="$RUNNER_TEMP/legacy-content"
           export BUILD_OUT_ROOT="$RUNNER_TEMP/legacy-yari-build"
-          mkdir -p "$CONTENT_ROOT/en-us/mdn/kitchensink"
-          cp "$GITHUB_WORKSPACE/files/en-us/mdn/kitchensink/index.md" "$CONTENT_ROOT/en-us/mdn/kitchensink/index.md"
-          node node_modules/@mdn/yari/build/cli.js --nohtml "$CONTENT_ROOT/en-us/mdn/kitchensink/index.md"
-          grep -F 'The MDN Content Kitchensink' "$BUILD_OUT_ROOT/en-us/docs/mdn/kitchensink/index.json"
+          mkdir -p "$CONTENT_ROOT/en-us/mdn/yari"
+          cp "$GITHUB_WORKSPACE/files/en-us/mdn/yari/index.md" "$CONTENT_ROOT/en-us/mdn/yari/index.md"
+          cp -R "$GITHUB_WORKSPACE/files/jsondata" "$CONTENT_ROOT/jsondata"
+          node node_modules/@mdn/yari/build/cli.js --nohtml "$CONTENT_ROOT/en-us/mdn/yari/index.md"
+          grep -F 'Yari is the code' "$BUILD_OUT_ROOT/en-us/docs/mdn/yari/index.json"
       - name: Inspect image dependency call sites
         run: |
           cd "$RUNNER_TEMP/rari-probe"
