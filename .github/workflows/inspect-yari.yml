@@ -86,6 +86,11 @@ jobs:
           const text = Buffer.from('not an SVG')
           assert.deepEqual(await optimize(text), text)
           NODE
+      - name: Inspect Glean UUID callers
+        run: |
+          cd "$RUNNER_TEMP/rari-probe"
+          node -p "require.resolve('@mozilla/glean')"
+          grep -RIl --include='*.js' -- 'generateUUIDv4' node_modules/@mozilla/glean
       - name: Inspect image dependency call sites
         run: |
           cd "$RUNNER_TEMP/rari-probe"
