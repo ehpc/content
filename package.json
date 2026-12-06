@@ -23,6 +23,7 @@
     "@mdn/yari/imagemin-gifsicle/gifsicle/bin-build/tempfile/uuid": "11.1.1",
     "@mdn/yari/imagemin-gifsicle/gifsicle/bin-wrapper/bin-version-check/bin-version/find-versions/semver-regex": "3.1.4",
     "@mdn/yari/imagemin-gifsicle/gifsicle/bin-wrapper/download/got/cacheable-request/http-cache-semantics": "4.1.1",
+    "@mdn/yari/imagemin-gifsicle/gifsicle/bin-wrapper/download/got/cacheable-request/normalize-url": "3.3.0",
     "@mdn/yari/imagemin-gifsicle/gifsicle/bin-build/execa/cross-spawn": "6.0.10",
     "@mdn/yari/imagemin-gifsicle/gifsicle/bin-wrapper/bin-check/execa/cross-spawn": "6.0.10"
   },
