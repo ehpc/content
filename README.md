@@ -73,7 +73,8 @@ command line. You might find these resources helpful:
     - [`git` cheatsheet](https://training.github.com/)
 
 If you choose an option other than the GitHub UI, you want to install
-[Node.js (version 22.12 or later, excluding 23.0 and 23.1)](https://nodejs.org) and [`yarn`](https://classic.yarnpkg.com/en/docs/install).
+[Node.js (version 22.12 or later, excluding 23.0 and 23.1)](https://nodejs.org)
+and [`yarn`](https://classic.yarnpkg.com/en/docs/install).
 
 ### Fundamental concepts
 
@@ -101,8 +102,8 @@ redirect to this file specifying that its old URI now redirects to its new URI.
 Both of these tasks are done using the `yarn content move` tool — see
 [Moving one or more documents](#moving-one-or-more-documents).
 - **Don't edit the `_redirects.txt` file manually!**
-If both an `index.html` or `index.md` file and a redirect exist for a document, the
-document takes precedence and the redirect is ignored.
+If both an `index.html` or `index.md` file and a redirect exist for a
+document, the document takes precedence and the redirect is ignored.
 - **A document's `index.html` or `index.md` starts with "front-matter"** -- Each
 document's `index.html` or `index.md` file must begin with some [YAML](https://en.wikipedia.org/wiki/YAML)
 called front-matter that defines some important information about the
