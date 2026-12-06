@@ -16,7 +16,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/rari-probe"
           cd "$RUNNER_TEMP/rari-probe"
-          printf '{"private":true,"dependencies":{"@mdn/yari":"4.12.6"},"overrides":{"@mdn/yari":{"@mdn/rari":"1.3.2","imagemin":{"file-type":"21.3.2"},"@caporal/core":{"tabtab":{"inquirer":{"external-editor":{"tmp":"0.2.7"}}}}}}}\n' > package.json
+          printf '{"private":true,"dependencies":{"@mdn/yari":"4.12.6"},"overrides":{"@mdn/yari":{"@mdn/rari":"1.3.2","imagemin":{"file-type":"21.3.2"},"imagemin-svgo":{"is-svg":{"fast-xml-parser":"5.12.1"}},"@caporal/core":{"tabtab":{"inquirer":{"external-editor":{"tmp":"0.2.7"}}}}}}}\n' > package.json
           npm install --ignore-scripts
           npm ls @mdn/yari @mdn/rari imagemin file-type
       - name: Verify the interactive editor caller
@@ -63,6 +63,28 @@ jobs:
           const [result] = await imagemin([source], { destination, glob: false })
           assert.equal(result.destinationPath, path.join(destination, 'source.webp'))
           assert.deepEqual(await fs.readFile(result.destinationPath), await fs.readFile(source))
+          NODE
+      - name: Verify SVG optimizer validation
+        run: |
+          cd "$RUNNER_TEMP/rari-probe"
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import fs from 'node:fs/promises'
+          import path from 'node:path'
+          import { createRequire } from 'node:module'
+          import { pathToFileURL } from 'node:url'
+          const require = createRequire(import.meta.url)
+          const pluginPath = require.resolve('imagemin-svgo', { paths: [path.resolve('node_modules/@mdn/yari')] })
+          const { default: svgo } = await import(pathToFileURL(pluginPath))
+          const optimize = svgo()
+          const svg = await fs.readFile(path.join(process.env.GITHUB_WORKSPACE, 'files/en-us/learn/common_questions/what_is_a_web_server/web-server.svg'))
+          const optimized = await optimize(svg)
+          assert.match(optimized.toString(), /<svg\b/)
+          assert.match(optimized.toString(), /<(?:path|rect|circle|g)\b/)
+          const malformed = Buffer.from('<svg><g></svg>')
+          assert.deepEqual(await optimize(malformed), malformed)
+          const text = Buffer.from('not an SVG')
+          assert.deepEqual(await optimize(text), text)
           NODE
       - name: Inspect image dependency call sites
         run: |
