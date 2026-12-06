@@ -1,4 +1,4 @@
-name: Inspect Yari package metadata
+name: Inspect Rari compatibility
 on: push
 permissions:
   contents: read
@@ -6,14 +6,43 @@ jobs:
   inspect:
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Inspect published Yari versions and entry points
+      - name: Install scoped Rari candidate
         run: |
-          npm pack --silent --ignore-scripts @mdn/yari@4.12.6
-          tar -tzf mdn-yari-4.12.6.tgz | grep -E '^package/(server|build|filecheck|tool)/(index|cli)\.js$'
-          for file in server/index.js build/cli.js filecheck/cli.js tool/cli.js; do
-            echo "ENTRY=$file"
-            tar -xOzf mdn-yari-4.12.6.tgz "package/$file" | sed -n '1,60p'
+          mkdir "$RUNNER_TEMP/rari-probe"
+          cd "$RUNNER_TEMP/rari-probe"
+          printf '{"private":true,"dependencies":{"@mdn/yari":"4.12.6"},"overrides":{"@mdn/yari":{"@mdn/rari":"1.3.2"}}}\n' > package.json
+          npm install --ignore-scripts
+          npm ls @mdn/yari @mdn/rari
+      - name: Build a real page through Yari's Rari entrypoint
+        run: |
+          cd "$RUNNER_TEMP/rari-probe"
+          export CONTENT_ROOT="$GITHUB_WORKSPACE/files"
+          export BUILD_OUT_ROOT="$RUNNER_TEMP/rari-output"
+          node node_modules/@mdn/yari/bins/build.mjs --no-basic --content "$GITHUB_WORKSPACE/files/en-us/mdn/kitchensink/index.md"
+          grep -F 'The MDN Content Kitchensink' "$BUILD_OUT_ROOT/en-us/docs/mdn/kitchensink/index.json"
+      - name: Serve a real page through Yari's Rari entrypoint
+        run: |
+          cd "$RUNNER_TEMP/rari-probe"
+          export CONTENT_ROOT="$GITHUB_WORKSPACE/files"
+          export SERVER_PORT=5100
+          node node_modules/@mdn/yari/bins/server.mjs > "$RUNNER_TEMP/rari-server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 45); do
+            if curl --fail --silent http://127.0.0.1:5100/en-US/docs/MDN/Kitchensink/index.json > "$RUNNER_TEMP/rari-page.json"; then
+              grep -F 'The MDN Content Kitchensink' "$RUNNER_TEMP/rari-page.json"
+              exit 0
+            fi
+            sleep 1
           done
+          cat "$RUNNER_TEMP/rari-server.log"
+          exit 1
+      - name: Audit candidate dependencies
+        if: always()
+        run: cd "$RUNNER_TEMP/rari-probe" && npm audit
