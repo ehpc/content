@@ -185,12 +185,13 @@ jobs:
             res.setHeader('etag', '"fixture"')
             res.setHeader('cache-control', req.url === '/stale' && !req.headers['if-none-match'] ? 'public, max-age=0' : 'public, max-age=60')
             if (req.headers['if-none-match'] === '"fixture"') return res.writeHead(304).end()
-            res.end('archive-data')
+            res.end(req.headers.authorization || 'archive-data')
           })
           server.listen(0, '127.0.0.1', async () => {
             const url = `http://127.0.0.1:${server.address().port}`
-            const get = resource => new Promise((resolve, reject) => {
-              const event = request(url + resource, response => {
+            const get = (resource, auth = '') => new Promise((resolve, reject) => {
+              const address = auth ? url.replace('http://', `http://${auth}@`) : url
+              const event = request(address + resource, response => {
                 let body = ''
                 response.on('data', chunk => { body += chunk })
                 response.on('end', () => resolve({ body, cached: response.fromCache }))
@@ -200,14 +201,26 @@ jobs:
               event.on('error', reject)
             })
             try {
-              assert.deepEqual(await get('/fresh'), { body: 'archive-data', cached: false })
+              assert.deepEqual(await get('/fresh?a=1&b=2'), { body: 'archive-data', cached: false })
               await new Promise(resolve => setImmediate(resolve))
-              assert.deepEqual(await get('/fresh'), { body: 'archive-data', cached: true })
+              assert.deepEqual(await get('/fresh?b=2&a=1'), { body: 'archive-data', cached: true })
               assert.equal(count, 1)
+              assert.deepEqual(await get('/fresh?a=2&b=2'), { body: 'archive-data', cached: false })
+              assert.deepEqual(await get('/fresh?name=a%2Bb'), { body: 'archive-data', cached: false })
+              assert.deepEqual(await get('/fresh?name=a+b'), { body: 'archive-data', cached: false })
+              assert.deepEqual(await get('/list?item=1&item=2'), { body: 'archive-data', cached: false })
+              assert.deepEqual(await get('/list?item=2&item=1'), { body: 'archive-data', cached: false })
+              assert.equal(count, 6)
               assert.deepEqual(await get('/stale'), { body: 'archive-data', cached: false })
               await new Promise(resolve => setImmediate(resolve))
               assert.deepEqual(await get('/stale'), { body: 'archive-data', cached: true })
-              assert.equal(count, 3)
+              assert.equal(count, 8)
+              assert.deepEqual(await get('/private', 'alice:one'), { body: 'Basic YWxpY2U6b25l', cached: false })
+              await new Promise(resolve => setImmediate(resolve))
+              assert.deepEqual(await get('/private', 'bob:two'), { body: 'Basic Ym9iOnR3bw==', cached: false })
+              await new Promise(resolve => setImmediate(resolve))
+              assert.deepEqual(await get('/private', 'alice:one'), { body: 'Basic YWxpY2U6b25l', cached: true })
+              assert.equal(count, 10)
             } catch (error) {
               console.error(error)
               process.exitCode = 1
