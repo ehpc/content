@@ -49,6 +49,27 @@ jobs:
 
           curl --fail http://localhost:5000/en-US/docs/MDN/Kitchensink > /dev/null
           curl --fail http://localhost:5000/en-US/docs/MDN/Kitchensink/index.json > /dev/null
+      - name: Verify interactive editor compatibility
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict')
+          const fs = require('node:fs')
+          const path = require('node:path')
+          const script = path.join(process.env.RUNNER_TEMP, 'editor-fixture.cjs')
+          fs.writeFileSync(script, "require('node:fs').appendFileSync(process.argv[2], ' edited')\n")
+          process.env.VISUAL = `${process.execPath} ${script}`
+          const caporal = require.resolve('@caporal/core')
+          const tabtab = require.resolve('tabtab', { paths: [path.dirname(caporal)] })
+          const inquirer = require.resolve('inquirer', { paths: [path.dirname(tabtab)] })
+          const externalEditor = require(require.resolve('external-editor', { paths: [path.dirname(inquirer)] }))
+          const edit = (text, options) => new Promise((resolve, reject) => {
+            externalEditor.editAsync(text, (error, result) => error ? reject(error) : resolve(result), options)
+          })
+          ;(async () => {
+            assert.equal(await edit('initial'), 'initial edited')
+            assert.equal(await edit('another', { postfix: '.md' }), 'another edited')
+          })().catch(error => { console.error(error); process.exitCode = 1 })
+          NODE
       - name: Verify Rari page build
         run: |
           export CONTENT_ROOT="$GITHUB_WORKSPACE/files"
