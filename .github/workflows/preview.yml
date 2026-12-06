@@ -92,6 +92,27 @@ jobs:
           assert.equal(result.destinationPath, path.join(destination, 'source.webp'))
           assert.deepEqual(await fs.readFile(result.destinationPath), await fs.readFile(source))
           NODE
+      - name: Verify SVG optimizer validation
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import fs from 'node:fs/promises'
+          import path from 'node:path'
+          import { createRequire } from 'node:module'
+          import { pathToFileURL } from 'node:url'
+          const require = createRequire(import.meta.url)
+          const pluginPath = require.resolve('imagemin-svgo', { paths: [path.resolve('node_modules/@mdn/yari')] })
+          const { default: svgo } = await import(pathToFileURL(pluginPath))
+          const optimize = svgo()
+          const svg = await fs.readFile(path.join(process.env.GITHUB_WORKSPACE, 'files/en-us/learn/common_questions/what_is_a_web_server/web-server.svg'))
+          const optimized = await optimize(svg)
+          assert.match(optimized.toString(), /<svg\b/)
+          assert.match(optimized.toString(), /<(?:path|rect|circle|g)\b/)
+          const malformed = Buffer.from('<svg><g></svg>')
+          assert.deepEqual(await optimize(malformed), malformed)
+          const text = Buffer.from('not an SVG')
+          assert.deepEqual(await optimize(text), text)
+          NODE
       - name: Verify Rari page build
         run: |
           export CONTENT_ROOT="$GITHUB_WORKSPACE/files"
