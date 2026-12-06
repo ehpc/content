@@ -41,6 +41,8 @@ jobs:
           new_status=$?
           set -e
           echo "Original status: $old_status; candidate status: $new_status"
+          head -n 8 "$RUNNER_TEMP/old-redirects.log"
+          head -n 8 "$RUNNER_TEMP/new-redirects.log"
           grep '^-' "$RUNNER_TEMP/old-redirects.log" | sort > "$RUNNER_TEMP/old-errors"
           grep '^-' "$RUNNER_TEMP/new-redirects.log" | sort > "$RUNNER_TEMP/new-errors"
           test "$old_status" = "$new_status"
